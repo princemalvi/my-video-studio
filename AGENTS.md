@@ -11,10 +11,11 @@ Read this file and the `docs/` specifications **before** modifying, extending, o
 5. **FFmpeg** (normalizes mixed Blender + Wan 2.2 clips and muxes optional voiceover/BGM into `exports/final_video.mp4`).
 
 ## Documentation Map
-- `docs/ARCHITECTURE.md` — System architecture, directory layout, module responsibilities, exact JSON schemas, current vs planned features.
+- `docs/ARCHITECTURE.md` — System architecture, directory layout, module responsibilities, exact JSON schemas, ComfyUI/Blender/FFmpeg contracts, current vs planned features.
 - `docs/MODELS_AND_TOOLS.md` — Exact tools, LLM/image/video models, verified Hugging Face URLs, Blender/ComfyUI compatibility rules, Colab GPU VRAM matrix.
 - `docs/UI_AND_WORKFLOW.md` — End-to-end execution workflow, Colab UI workflow, ComfyUI visual node UI workflow (API export + Wan 2.2 template), Phase A Review UI loop, backup/troubleshooting.
 - `README.md` / `HOW_TO_USE.md` — Human quick-start and step-by-step Colab commands.
+- `ANTIGRAVITY_PROMPT.md` — Original master build specification (living reference docs are `docs/*.md`).
 
 ## Non-Negotiable Rules (DO NOT VIOLATE)
 1. **No Google Drive dependency.** Always derive paths from repository root via `Path(__file__).resolve().parent`. Do NOT reintroduce `/content/drive/MyDrive/...`.

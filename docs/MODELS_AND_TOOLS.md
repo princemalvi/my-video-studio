@@ -9,8 +9,19 @@
 | **ComfyUI** | Node-based image & video engine (browser UI + HTTP API) | Official repo: `https://github.com/Comfy-Org/ComfyUI.git` (avoid legacy `comfyanonymous` URL) |
 | **Cloudflare Tunnel** (`cloudflared`) | Exposes Colab port `8188` as a private HTTPS URL | Official Linux release binary; Quick Tunnel creates ephemeral `https://*.trycloudflare.com` URL |
 | **rembg** + `onnxruntime(-gpu)` + `Pillow` | Automated alpha background removal (`*_cutout.png`) | Kept commented in `requirements.txt` to avoid GPU/CPU wheel conflicts |
-| **Blender 5.2 LTS** | Headless 2.5D layered scene & camera renderer (`bpy`) | Official portable `.tar.xz`: `https://download.blender.org/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz` (never `apt-get install blender`) |
+| **Blender 5.2 LTS** | Headless 2.5D layered scene & camera renderer (`bpy`) | Official portable `.tar.xz`: `https://download.blender.org/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz` (LTS supported through July 2028; never `apt-get install blender`) |
 | **FFmpeg** | Resolution/FPS/codec normalization, concat & audio mixing | System package (`apt-get install -y ffmpeg` on Colab/Linux) |
+
+### Python Dependency Pins (`requirements.txt`)
+```text
+openai>=1.30.0
+requests>=2.31.0
+Pillow>=10.0.0
+python-dotenv>=1.0.0
+# Optional (kept commented to prevent GPU/CPU onnxruntime conflicts):
+# rembg[gpu] + onnxruntime-gpu   (Colab GPU)
+# rembg + onnxruntime            (CPU / conflict fallback)
+```
 
 ## 2. LLM Models (Script Director — `step1_analyze.py`)
 
@@ -19,7 +30,7 @@ Configured in `config.py` via OpenAI-compatible endpoint:
 - **Default Model:** `gemini-3.8-flash` (strong structured JSON reasoning & multi-genre awareness)
 - **Fast / Lower-Cost Alternative:** `gemini-3.5-flash-lite`
 - **Secret Name:** `GEMINI_API_KEY` (resolved in order: `os.getenv` → `.env` via `python-dotenv` → `google.colab.userdata`)
-- **Retired Model Warning:** Do **not** revert to `gemini-2.5-flash` (retired October 2026).
+- **Retired Model Warning:** Do **not** revert to `gemini-2.5-flash` (deprecated/retired late 2026: Vertex AI Oct 20, 2026; Gemini API cutover Dec 1, 2026, with legacy requests auto-rerouted to `gemini-3.5-flash-lite`).
 - **Local Alternative (PC / high-RAM VM only):** Ollama (`http://localhost:11434/v1`, `api_key="ollama"`). Do **not** run local LLMs on free Colab (12.7 GB system RAM is too tight alongside ComfyUI/Wan).
 
 ## 3. Image Generation Models (ComfyUI — `step2_generate.py`)

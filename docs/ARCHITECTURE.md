@@ -80,6 +80,7 @@
 ```text
 my-video-studio/
 ├── AGENTS.md                        # Coding agent guardrails & index
+├── ANTIGRAVITY_PROMPT.md            # Original master build spec
 ├── README.md                        # Project overview
 ├── HOW_TO_USE.md                    # Step-by-step Colab run guide
 ├── .gitignore                       # Blocks secrets, models, generated media
@@ -180,12 +181,64 @@ my-video-studio/
 ### 5.3 `output/missing_assets.json`
 Exact JSON array matching `storyboard.json["missing_assets"]`. Contains only deduplicated IDs absent from `assets_index.json`.
 
-## 6. Asset Naming & Depth Conventions (Blender 2.5D)
-- **Locations:** `assets/locations/<location_id>.png` — Z/Y plane placed at `(0.0, 8.0, 0.0)`, width `16.5`, `use_alpha=False`, `emission_strength=0.6`.
-- **Characters:** Prefer `assets/characters/<character_id>_cutout.png` — placed at `(offset_x, 2.5, -0.35)`, width `3.8`, horizontal spacing `2.6`, `use_alpha=True` when cutout, `emission_strength=0.5`.
-- **Props:** Prefer `assets/props/<prop_id>_cutout.png` — placed at `(-2.2 + idx * 4.4, 1.4, -0.9)`, width `1.6`, `use_alpha=True` when cutout, `emission_strength=0.55`.
-- **Camera:** Placed along negative Y looking toward `+Y` (`rotation=(90°, 0°, 0°)`), `35mm` lens.
-- **Audio:** `assets/audio/voiceover.{wav,mp3,m4a,ogg}` (volume `1.0`) and `assets/audio/bgm.{wav,mp3,m4a,ogg}` (looped, volume `0.18` when mixed with VO, `0.22` when solo).
+## 6. Runtime, API & Rendering Contracts
+
+### 6.1 CLI Invocations
+| Stage | Command | Preconditions |
+| :--- | :--- | :--- |
+| Analyze | `python step1_analyze.py` | `scripts/sample_script.txt` exists; `GEMINI_API_KEY` set |
+| Generate | `python step2_generate.py` | `output/missing_assets.json` + `workflows/image_api.json` exist; ComfyUI running on `COMFYUI_URL` |
+| Approve | `python step3_approve.py` | Reviewed PNGs inside `output/review_queue/<category>/` |
+| Render (all) | `<BLENDER_BIN> -b --python blender/scripts/render_25d_shot.py` | `output/storyboard.json` exists; renders `shot_type == "2.5d_parallax"` only |
+| Render (single) | `<BLENDER_BIN> -b --python blender/scripts/render_25d_shot.py -- --scene <ID>` | Renders matching `scene_id` regardless of `shot_type` |
+| Assemble | `python assemble_video.py` | `ffmpeg` on `PATH`; `output/storyboard.json` exists; at least one clip in `renders/` or `shots/` |
+
+### 6.2 ComfyUI HTTP API Contract (`step2_generate.py`)
+Base URL: `COMFYUI_URL` (default `http://127.0.0.1:8188`).
+1. `GET /system_stats` (`timeout=5`) — health check before queueing any job.
+2. `POST /prompt` (`timeout=30`) — body `{"prompt": <workflow_dict>}`; returns `{"prompt_id": "..."}`.
+   - Injects `full_prompt` into `wf[COMFY_NODES["positive_prompt"]]["inputs"]["text"]`.
+   - Injects random `int` (`1..2^31-1`) into `wf[COMFY_NODES["seed"]]["inputs"]["seed"]` or `["noise_seed"]`.
+   - Sets `wf[COMFY_NODES["save_image"]]["inputs"]["filename_prefix"] = f"auto_{asset_id}"`.
+3. `GET /history/{prompt_id}` (`timeout=30`, polled every `2s`, max `300s`) — checks `status.status_str == "error"`, then reads `outputs.<node>.images[]` where `type == "output"`.
+4. `GET /view?filename=...&subfolder=...&type=output` (`timeout=60`) — downloads PNG bytes and writes `output/review_queue/<category>/<id>.png`.
+5. **Skip Rule:** Checks `(assets/<cat>/<id>.{png,jpg,jpeg,webp})` and `(output/review_queue/<cat>/<id>.{png,jpg,jpeg,webp})` before queueing.
+
+### 6.3 Asset Naming, Depth & Mood Lighting (`render_25d_shot.py`)
+- **Render Defaults:** `FPS=24`, `DEFAULT_DURATION_SEC=5`, `RES_X=1280`, `RES_Y=720`, `USE_ENGINE="CYCLES"`, `samples=16`, `use_denoising=True`, `compute_device_type="CUDA"` (auto-falls back to `CPU` if no `CUDA`/`OPTIX` device).
+- **Locations:** `assets/locations/<location_id>.{png,jpg,jpeg,webp}` — plane at `(0.0, 8.0, 0.0)`, width `16.5`, `use_alpha=False`, `emission_strength=0.6`.
+- **Characters:** Prefer `assets/characters/<character_id>_cutout.png` — plane at `(offset_x, 2.5, -0.35)`, width `3.8`, horizontal spacing `2.6`, `use_alpha=True` when cutout, `emission_strength=0.5`.
+- **Props:** Prefer `assets/props/<prop_id>_cutout.png` — plane at `(-2.2 + idx * 4.4, 1.4, -0.9)`, width `1.6`, `use_alpha=True` when cutout, `emission_strength=0.55`.
+- **Camera:** `35mm` lens, `rotation=(90°, 0°, 0°)` looking along `+Y`:
+  - `slow_zoom_in`: `(0.0, -6.8, 0.0)` → `(0.12, -4.7, 0.05)`
+  - `slow_pan_left`: `(1.2, -5.8, 0.0)` → `(-1.2, -5.8, 0.0)`
+  - `slow_pan_right`: `(-1.2, -5.8, 0.0)` → `(1.2, -5.8, 0.0)`
+  - `handheld_shake`: seeded (`Random(42)`) keyframes every `6` frames around `(±0.14, -5.6±0.1, ±0.1)`
+  - `static`: fixed at `(0.0, -6.0, 0.0)`
+- **Point Light:** At `(1.8, 0.6, 2.2)`. Flicker keyframes every `8` frames (`energy * 0.25` when `f % 32 == 9`) only when `mood["flicker"]` is `True`.
+- **MOOD_PALETTE (`config.py`):**
+
+| Mood Key | `world_color` (RGBA) | `world_strength` | `light_color` (RGB) | `light_energy` | `flicker` |
+| :--- | :--- | :---: | :--- | :---: | :---: |
+| `horror` | `(0.01, 0.012, 0.02, 1.0)` | `0.25` | `(0.7, 0.82, 1.0)` | `120.0` | `True` |
+| `mystery` | `(0.02, 0.025, 0.03, 1.0)` | `0.35` | `(0.95, 0.85, 0.65)` | `140.0` | `False` |
+| `mythology` | `(0.06, 0.035, 0.015, 1.0)` | `0.55` | `(1.0, 0.82, 0.55)` | `180.0` | `False` |
+| `fiction` | `(0.04, 0.045, 0.06, 1.0)` | `0.5` | `(1.0, 0.94, 0.84)` | `160.0` | `False` |
+| `kids` | `(0.12, 0.16, 0.22, 1.0)` | `0.8` | `(1.0, 0.96, 0.88)` | `200.0` | `False` |
+| `scifi` | `(0.01, 0.015, 0.04, 1.0)` | `0.35` | `(0.45, 0.9, 1.0)` | `160.0` | `False` |
+| *(fallback `DEFAULT_MOOD`)* | `(0.03, 0.035, 0.045, 1.0)` | `0.45` | `(0.95, 0.92, 0.88)` | `140.0` | `False` |
+
+### 6.4 FFmpeg Normalization & Audio Mix (`assemble_video.py`)
+- **Clip Priority:**
+  - `hero_clip`: `shots/shot_XXX/wan_motion.mp4` → `shots/scene_XXX.mp4` → fallback `renders/scene_XXX_25d.mp4`
+  - `2.5d_parallax`: `renders/scene_XXX_25d.mp4` → fallback `shots/shot_XXX/wan_motion.mp4` → `shots/scene_XXX.mp4`
+- **Normalization:** `scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=24`, `-c:v libx264 -pix_fmt yuv420p -crf 20 -an`.
+- **Concat:** `ffmpeg -f concat -safe 0 -i concat_list.txt -c copy visual_only.mp4`.
+- **Audio (`assets/audio/{voiceover,bgm}.{wav,mp3,m4a,ogg}`):**
+  - Both VO + BGM: VO `volume=1.0`, looped BGM `volume=0.18`, `amix=inputs=2:duration=first:dropout_transition=2`, `-c:a aac -b:a 192k -shortest`.
+  - VO only: copied video + AAC `192k` VO `-shortest`.
+  - BGM only: looped BGM `volume=0.22`, AAC `192k` `-shortest`.
+  - Neither: silent copy to `exports/final_video.mp4`.
 
 ## 7. Current Status vs Planned Extensions
 

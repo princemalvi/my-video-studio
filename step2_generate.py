@@ -58,6 +58,13 @@ def validate_workflow_nodes(workflow: dict):
         )
 
 
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def asset_exists(folder, asset_id: str) -> bool:
+    return any((folder / f"{asset_id}{ext}").exists() for ext in IMAGE_EXTS)
+
+
 def main():
     if not MISSING_PATH.exists():
         raise FileNotFoundError("Pehle step1_analyze.py chalao.")
@@ -86,10 +93,9 @@ def main():
     for asset in missing:
         cat = asset["category"]
         asset_id = asset["id"]
-        approved_path = ASSETS_DIR / cat / f"{asset_id}.png"
         review_path = REVIEW_DIR / cat / f"{asset_id}.png"
 
-        if approved_path.exists() or review_path.exists():
+        if asset_exists(ASSETS_DIR / cat, asset_id) or asset_exists(REVIEW_DIR / cat, asset_id):
             print(f"Skip (already exists): [{cat}] {asset_id}")
             continue
 

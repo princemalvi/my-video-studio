@@ -49,6 +49,19 @@ Because `step2_generate.py` automates ComfyUI via HTTP API, you export the node 
 
 *UI Verification:* If any node ID is wrong, `step2_generate.py` aborts before queuing and prints the exact available node IDs.
 
+**Prompt Assembly Flow (`step2_generate.py` → `COMFY_NODES["positive_prompt"]`):**
+```text
+BASE_QUALITY_STYLE   (genre-neutral anchor from config.py)
+  + global_visual_style   (from output/storyboard.json)
+  + asset["prompt"]       (from output/missing_assets.json)
+  + "isolated subject on solid plain dark green background, clean sharp edges"
+      (appended ONLY when asset["needs_bg_removal"] is true)
+------------------------------------------------------------------
+  -> injected into wf[COMFY_NODES["positive_prompt"]]["inputs"]["text"]
+  -> random seed injected into wf[COMFY_NODES["seed"]]["inputs"]["seed" | "noise_seed"]
+  -> filename_prefix set to "auto_<asset_id>" on wf[COMFY_NODES["save_image"]]
+```
+
 ---
 
 ### Phase 2 — Script Analysis & Missing Asset Generation (Phase A)
@@ -134,6 +147,8 @@ Run this **only** for scenes marked `"shot_type": "hero_clip"` in `output/storyb
 ---
 
 ## 3. UI Contract for Any Future Web Dashboard / Review App
+
+> **Status:** No standalone web dashboard exists today. Current UI surfaces are Google Colab Notebook + Colab Files panel + ComfyUI Browser UI (via Cloudflare Quick Tunnel).
 
 If a coding agent is later asked to build a **frontend UI / dashboard** (e.g., React, Gradio, Streamlit, or AI Studio app) on top of `my-video-studio`, it should interact strictly with these repository contracts:
 

@@ -16,6 +16,8 @@ No Google Drive required — paths auto-detect from the repository root (`Path(_
 ```text
 my-video-studio/
 ├── .gitignore
+├── AGENTS.md                    # Coding agent guardrails & documentation index
+├── ANTIGRAVITY_PROMPT.md        # Original master build specification
 ├── README.md
 ├── HOW_TO_USE.md
 ├── requirements.txt
@@ -25,6 +27,10 @@ my-video-studio/
 ├── step2_generate.py            # Missing assets -> ComfyUI API -> review_queue/
 ├── step3_approve.py             # Approve -> assets/ + auto rembg cutouts + index
 ├── assemble_video.py            # Normalize + concat clips + optional audio -> final_video.mp4
+├── docs/
+│   ├── ARCHITECTURE.md          # System architecture, API/CLI contracts & JSON schemas
+│   ├── MODELS_AND_TOOLS.md      # Models, verified URLs, Blender/ComfyUI & VRAM matrix
+│   └── UI_AND_WORKFLOW.md       # Colab UI, ComfyUI visual node UI & Phase A review loop
 ├── blender/
 │   ├── scripts/
 │   │   └── render_25d_shot.py   # Multi-mood 2.5D parallax renderer (Blender 4.x / 5.2+)
@@ -37,7 +43,7 @@ my-video-studio/
 │   ├── locations/
 │   ├── props/
 │   ├── animations/              # Reusable Wan 2.2 loops
-│   └── audio/                   # Optional: voiceover.wav/mp3 & bgm.wav/mp3
+│   └── audio/                   # Optional: voiceover.wav/mp3/m4a/ogg & bgm.*
 ├── output/
 │   └── review_queue/            # 2-minute human inspection before approving
 ├── shots/                       # Wan 2.2 hero clips (shot_XXX/wan_motion.mp4)
@@ -58,6 +64,12 @@ my-video-studio/
 7. **Assemble** (`assemble_video.py`) → Normalizes resolution/fps/codec and exports `exports/final_video.mp4`.
 
 For exact step-by-step Google Colab & local commands, see **[HOW_TO_USE.md](HOW_TO_USE.md)**.
+
+## Documentation (Humans & Coding Agents)
+- **[AGENTS.md](AGENTS.md)** — Non-negotiable guardrails, verification checklist, and doc map for coding agents.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — End-to-end architecture, exact JSON schemas, ComfyUI API contract, Blender parameters, FFmpeg pipeline, and current vs planned features.
+- **[docs/MODELS_AND_TOOLS.md](docs/MODELS_AND_TOOLS.md)** — Software stack, LLM/image/video models, verified Hugging Face URLs, Blender compatibility, and Colab GPU VRAM matrix.
+- **[docs/UI_AND_WORKFLOW.md](docs/UI_AND_WORKFLOW.md)** — Colab UI, ComfyUI visual node UI (`image_api.json` export + Wan 2.2 template), Phase A review loop, future web dashboard contract, and troubleshooting.
 
 ---
 

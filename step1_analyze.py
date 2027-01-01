@@ -18,7 +18,7 @@ def scan_assets() -> dict:
         folder = ASSETS_DIR / cat
         folder.mkdir(parents=True, exist_ok=True)
         for f in sorted(folder.iterdir()):
-            if f.is_file() and f.suffix.lower() in VALID_EXTS:
+            if f.is_file() and not f.name.startswith(".") and f.suffix.lower() in VALID_EXTS:
                 # Cutout copies ko alag asset ID count nahi karna
                 if not f.stem.endswith("_cutout"):
                     index[cat].append(f.stem)

@@ -8,7 +8,7 @@ __pycache__/
 .venv/
 venv/
 
-# Large AI Models (store in Google Drive / local disk, never Git)
+# Large AI Models (store on local disk only, never Git)
 models/
 *.safetensors
 *.ckpt
@@ -17,7 +17,7 @@ models/
 *.bin
 *.gguf
 
-# Generated Media (keep in Drive, not Git)
+# Generated Media (keep locally / download backups, not Git)
 output/*
 !output/review_queue/
 output/review_queue/*/*
@@ -41,6 +41,8 @@ blender/projects/*
 *.mov
 *.wav
 *.mp3
+*.m4a
+*.ogg
 *.blend
 *.blend1
 
