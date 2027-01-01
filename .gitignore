@@ -1,0 +1,50 @@
+# Secrets / Environment
+.env
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Large AI Models (store in Google Drive / local disk, never Git)
+models/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.bin
+*.gguf
+
+# Generated Media (keep in Drive, not Git)
+output/*
+!output/review_queue/
+output/review_queue/*/*
+!output/review_queue/*/.gitkeep
+
+assets/*/*
+!assets/*/.gitkeep
+assets/assets_index.json
+
+shots/*
+!shots/.gitkeep
+renders/*
+!renders/.gitkeep
+exports/*
+!exports/.gitkeep
+blender/projects/*
+!blender/projects/.gitkeep
+
+*.mp4
+*.webm
+*.mov
+*.wav
+*.mp3
+*.blend
+*.blend1
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/

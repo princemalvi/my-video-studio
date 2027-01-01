@@ -1,0 +1,10 @@
+# Core pipeline (Phase A + API calls)
+openai>=1.30.0
+requests>=2.31.0
+Pillow>=10.0.0
+python-dotenv>=1.0.0
+
+# Transparent cutout background removal (Colab GPU par install karein):
+# pip install "rembg[gpu]" onnxruntime-gpu
+# Agar local CPU ya GPU conflict aaye to:
+# pip install rembg onnxruntime
