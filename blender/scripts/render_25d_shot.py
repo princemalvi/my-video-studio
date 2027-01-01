@@ -13,22 +13,28 @@ if str(BASE_DIR) not in sys.path:
 from config import ASSETS_DIR, STORYBOARD_PATH, RENDERS_DIR, DEFAULT_MOOD, MOOD_PALETTE
 
 FPS = 24
-DEFAULT_DURATION_SEC = 5
+DEFAULT_DURATION_SEC = 3  # 72 frames (fast & crisp; storyboard/CLI se override kar sakte ho)
 RES_X = 1280
 RES_Y = 720
-USE_ENGINE = "CYCLES"  # Headless Colab ke liye safe default; EGL ho to "EEVEE"
+USE_ENGINE = "CYCLES"
 
 
-def parse_target_scene():
-    """Optional CLI arg: blender -b --python render_25d_shot.py -- --scene 1"""
+def parse_cli_args():
+    """Optional CLI args: -- --scene 1 --duration 5"""
+    target_scene = None
+    duration_override = None
     if "--" not in sys.argv:
-        return None
+        return target_scene, duration_override
     args = sys.argv[sys.argv.index("--") + 1:]
     if "--scene" in args:
         idx = args.index("--scene")
         if idx + 1 < len(args):
-            return int(args[idx + 1])
-    return None
+            target_scene = int(args[idx + 1])
+    if "--duration" in args:
+        idx = args.index("--duration")
+        if idx + 1 < len(args):
+            duration_override = float(args[idx + 1])
+    return target_scene, duration_override
 
 
 def clear_scene():
@@ -72,24 +78,50 @@ def configure_render_engine(scene):
             return
 
     scene.render.engine = "CYCLES"
-    scene.cycles.device = "GPU"
-    scene.cycles.samples = 16
-    scene.cycles.use_denoising = True
+    scene.cycles.samples = 4
+    scene.cycles.use_adaptive_sampling = True
+    scene.cycles.max_bounces = 2
+    scene.cycles.diffuse_bounces = 1
+    scene.cycles.glossy_bounces = 1
+    scene.cycles.transmission_bounces = 1
+    scene.cycles.transparent_max_bounces = 4  # Alpha cutouts ke liye zaroori
+
     try:
         prefs = bpy.context.preferences.addons["cycles"].preferences
-        prefs.compute_device_type = "CUDA"
-        prefs.get_devices()
-        gpu_found = False
-        for dev in prefs.devices:
-            if dev.type in ("CUDA", "OPTIX"):
-                dev.use = True
-                gpu_found = True
-            else:
-                dev.use = False
-        if not gpu_found:
+        selected_backend = None
+        for backend in ("OPTIX", "CUDA"):
+            try:
+                prefs.compute_device_type = backend
+                if hasattr(prefs, "refresh_devices"):
+                    prefs.refresh_devices()
+                else:
+                    prefs.get_devices()
+                gpu_devs = [d for d in prefs.devices if d.type == backend]
+                if gpu_devs:
+                    for d in prefs.devices:
+                        d.use = (d.type == backend)
+                    selected_backend = backend
+                    break
+            except Exception:
+                continue
+
+        if selected_backend:
+            scene.cycles.device = "GPU"
+            scene.cycles.use_denoising = True
+            if selected_backend == "OPTIX":
+                try:
+                    scene.cycles.denoiser = "OPTIX"
+                except Exception:
+                    pass
+            print(f"Cycles GPU active: {selected_backend} ({[d.name for d in prefs.devices if d.use]})")
+        else:
             scene.cycles.device = "CPU"
-    except Exception:
+            scene.cycles.use_denoising = False
+            print("WARNING: Koi CUDA/OPTIX GPU nahi mila -> CPU fallback (slow hoga).")
+    except Exception as e:
         scene.cycles.device = "CPU"
+        scene.cycles.use_denoising = False
+        print(f"WARNING: GPU setup error ({e}) -> CPU fallback.")
 
 
 def setup_world(scene, mood: dict):
@@ -170,11 +202,11 @@ def animate_camera(cam, move: str, total_frames: int):
         cam.location = (0.0, -6.0, 0.0)
 
 
-def render_scene(sc: dict):
+def render_scene(sc: dict, duration_override=None):
     sid = int(sc["scene_id"])
     mood_key = sc.get("mood", "")
     mood = MOOD_PALETTE.get(mood_key, DEFAULT_MOOD)
-    duration = float(sc.get("duration_sec", DEFAULT_DURATION_SEC))
+    duration = float(duration_override or sc.get("duration_sec", DEFAULT_DURATION_SEC))
     total_frames = max(1, int(FPS * duration))
 
     clear_scene()
@@ -189,7 +221,6 @@ def render_scene(sc: dict):
     configure_render_engine(scene)
     setup_world(scene, mood)
 
-    # Background location plane
     bg_id = sc.get("location_id")
     if bg_id:
         bg_file = find_asset_file("locations", bg_id, prefer_cutout=False)
@@ -198,7 +229,6 @@ def render_scene(sc: dict):
         else:
             print(f"  [Scene {sid}] Missing location: {bg_id}")
 
-    # Characters spread horizontally at midground depth
     char_ids = sc.get("character_ids", [])
     n_chars = len(char_ids)
     for idx, cid in enumerate(char_ids):
@@ -210,7 +240,6 @@ def render_scene(sc: dict):
         else:
             print(f"  [Scene {sid}] Missing character: {cid}")
 
-    # Props slightly in front of midground
     prop_ids = sc.get("prop_ids", [])
     for idx, pid in enumerate(prop_ids):
         p_file = find_asset_file("props", pid, prefer_cutout=True)
@@ -219,7 +248,6 @@ def render_scene(sc: dict):
             use_alpha = p_file.stem.endswith("_cutout")
             add_image_plane(f"Prop_{pid}", p_file, (offset_x, 1.4, -0.9), width=1.6, use_alpha=use_alpha, emission_strength=0.55)
 
-    # Dynamic mood light (+ optional flicker for horror scenes only)
     bpy.ops.object.light_add(type="POINT", location=(1.8, 0.6, 2.2))
     light = bpy.context.active_object
     light.data.color = mood["light_color"]
@@ -231,14 +259,12 @@ def render_scene(sc: dict):
     else:
         light.data.energy = base_energy
 
-    # Camera animation
     bpy.ops.object.camera_add(location=(0.0, -6.8, 0.0), rotation=(math.radians(90), 0, 0))
     cam = bpy.context.active_object
     cam.data.lens = 35.0
     scene.camera = cam
     animate_camera(cam, sc.get("camera_move", "slow_zoom_in"), total_frames)
 
-    # Output MP4 (Blender 5.0+ requires media_type='VIDEO' BEFORE file_format='FFMPEG'!)
     RENDERS_DIR.mkdir(parents=True, exist_ok=True)
     out_video = RENDERS_DIR / f"scene_{sid:03d}_25d.mp4"
     img_settings = scene.render.image_settings
@@ -250,7 +276,7 @@ def render_scene(sc: dict):
     scene.render.ffmpeg.constant_rate_factor = "MEDIUM"
     scene.render.filepath = str(out_video)
 
-    print(f"Rendering Scene {sid} [{mood_key}] ({sc.get('camera_move')}) -> {out_video.name}")
+    print(f"Rendering Scene {sid} [{mood_key}] ({sc.get('camera_move')}, {total_frames} frames) -> {out_video.name}")
     bpy.ops.render.render(animation=True)
     print(f"  Done: {out_video}")
 
@@ -260,7 +286,7 @@ def main():
         raise FileNotFoundError(f"storyboard.json nahi mila: {STORYBOARD_PATH}. Pehle step1_analyze.py chalao.")
 
     sb = json.loads(STORYBOARD_PATH.read_text(encoding="utf-8"))
-    target_scene = parse_target_scene()
+    target_scene, duration_override = parse_cli_args()
 
     scenes = sb.get("scenes", [])
     rendered = 0
@@ -271,7 +297,7 @@ def main():
         if target_scene is None and sc.get("shot_type") != "2.5d_parallax":
             print(f"Skip Scene {sid} (shot_type={sc.get('shot_type')} -> Wan 2.2 hero clip)")
             continue
-        render_scene(sc)
+        render_scene(sc, duration_override=duration_override)
         rendered += 1
 
     print(f"\nFinished! Total rendered 2.5D scenes: {rendered}")
