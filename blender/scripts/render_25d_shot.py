@@ -107,13 +107,15 @@ def configure_render_engine(scene):
 
         if selected_backend:
             scene.cycles.device = "GPU"
-            scene.cycles.use_denoising = True
-            if selected_backend == "OPTIX":
-                try:
-                    scene.cycles.denoiser = "OPTIX"
-                except Exception:
-                    pass
-            print(f"Cycles GPU active: {selected_backend} ({[d.name for d in prefs.devices if d.use]})")
+            has_optix_weights = Path("/usr/share/nvidia/nvoptix.bin").exists()
+            if selected_backend == "OPTIX" and has_optix_weights:
+                scene.cycles.use_denoising = True
+                scene.cycles.denoiser = "OPTIX"
+                scene.cycles.samples = 4
+            else:
+                scene.cycles.use_denoising = False
+                scene.cycles.samples = 8
+            print(f"Cycles GPU active: {selected_backend} | denoise={scene.cycles.use_denoising} | samples={scene.cycles.samples}")
         else:
             scene.cycles.device = "CPU"
             scene.cycles.use_denoising = False
