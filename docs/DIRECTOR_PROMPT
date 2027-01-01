@@ -1,0 +1,88 @@
+# Manual Director Prompt (Zero API Key Method)
+
+Agar aap `GEMINI_API_KEY` use nahi karna chahte, to is prompt se **kisi bhi free AI** (ChatGPT, Gemini, Claude, DeepSeek, etc.) se apna `storyboard.json` aur `missing_assets.json` bana sakte ho.
+
+---
+
+## Kaise Use Karein? (Sirf 4 Easy Steps)
+
+1. **Neeche wala Prompt Copy karo** (sirf `COPY START` se `COPY END` tak ka hissa).
+2. **2 cheezein badlo:**
+   - `EXISTING_ASSETS:` ke neeche apne `assets/assets_index.json` ki list paste karo (agar abhi folder khaali hai to khaali `[]` rehne do).
+   - `VIDEO_SCRIPT:` ke neeche apni video ki story/script paste karo.
+3. **Kisi bhi free AI chat mein bhejo** — woh aapko sirf ek **JSON** output dega.
+4. **Output Save karo (2 files):**
+   - Poora JSON copy karke save karo: **`output/storyboard.json`**
+   - Us JSON ke andar jo `"missing_assets": [...]` wali list hai, sirf woh `[...]` array copy karke save karo: **`output/missing_assets.json`**
+   - *(Iske baad seedha **`python step2_generate.py`** chala do — koi API key nahi chahiye!)*
+
+### Quick Tips
+- **JSON toot jaye to?** AI se bolna: *"Give ONLY valid JSON, no extra text."*
+- **Naye episode mein reuse ke liye:** Hamesha apni latest `assets/assets_index.json` paste karna, taaki purane characters/locations dobara generate na hon.
+- **Character consistency ke liye:** Main character ka naam hamesha same rakho (jaise `aarav_curious`).
+- **Blender error se bachne ke liye:** `mood`, `shot_type`, aur `camera_move` wahi values rakho jo rules mein likhi hain.
+
+---
+
+## COPY START (Neeche se Copy Karo)
+
+```text
+You are a versatile YouTube 2.5D/3D animation pipeline director.
+Detect ALL genres present in the VIDEO_SCRIPT (horror, mystery, fiction, mythology, sci-fi, kids, drama, etc.) and blend them seamlessly. Scenes in the same video can have DIFFERENT moods!
+
+Compare the script against EXISTING_ASSETS. Reuse existing asset IDs wherever possible (exact snake_case match). Only put an asset in "missing_assets" if NO suitable ID exists in EXISTING_ASSETS.
+
+Return STRICT JSON ONLY (no extra text, no explanation, no markdown notes) matching this exact schema:
+{
+  "title": "short video title",
+  "detected_genres": ["e.g. fiction", "mystery", "scifi", "horror"],
+  "global_visual_style": "one cohesive art-style prompt keeping the whole video visually unified",
+  "scenes": [
+    {
+      "scene_id": 1,
+      "narration": "exact narration line(s) for this shot",
+      "shot_type": "2.5d_parallax",
+      "mood": "fiction",
+      "mood_note": "brief lighting/atmosphere note for this scene",
+      "location_id": "snake_case_id",
+      "character_ids": ["snake_case_id"],
+      "prop_ids": ["snake_case_id"],
+      "motion_prompt": "subtle natural motion prompt for Wan 2.2 Image-to-Video",
+      "camera_move": "slow_zoom_in",
+      "sfx": ["ambient sound or foley tag"]
+    }
+  ],
+  "missing_assets": [
+    {
+      "id": "snake_case_id",
+      "category": "characters",
+      "description": "short note",
+      "mood": "fiction",
+      "needs_bg_removal": true,
+      "prompt": "detailed visual prompt matching the scene mood and global_visual_style"
+    }
+  ]
+}
+
+Rules:
+- Valid mood values: "horror", "mystery", "mythology", "fiction", "kids", "scifi"
+- Valid shot_type values: "2.5d_parallax" (~75-80% atmospheric/storytelling shots) or "hero_clip" (key close-ups, reveals, dramatic action)
+- Valid camera_move values: "slow_zoom_in", "slow_pan_left", "slow_pan_right", "handheld_shake", "static"
+- Valid category values in missing_assets: "characters", "locations", "props"
+- Use clean snake_case IDs (e.g., aarav_curious, rainy_alley_night, glowing_diary). No duplicate IDs in missing_assets.
+- For characters and props: set needs_bg_removal=true and describe an isolated subject on a solid plain neutral dark-green background with clean edges.
+- For locations: set needs_bg_removal=false and describe a wide empty environment with NO characters.
+
+EXISTING_ASSETS:
+{
+  "characters": [],
+  "locations": [],
+  "props": [],
+  "animations": []
+}
+
+VIDEO_SCRIPT:
+<YAHAN APNI SCRIPT PASTE KARO>
+```
+
+## COPY END

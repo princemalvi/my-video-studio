@@ -1,6 +1,7 @@
+import argparse
 import json
 import re
-from openai import OpenAI
+from pathlib import Path
 from config import (
     ASSETS_DIR, OUTPUT_DIR, SCRIPT_PATH, STORYBOARD_PATH,
     MISSING_PATH, ASSET_INDEX_PATH, CATEGORIES,
@@ -9,6 +10,10 @@ from config import (
 )
 
 VALID_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".webm", ".mp4", ".mov"}
+VALID_SHOT_TYPES = {"2.5d_parallax", "hero_clip"}
+VALID_CAMERA_MOVES = {"slow_zoom_in", "slow_pan_left", "slow_pan_right", "handheld_shake", "static"}
+VALID_MISSING_CATS = {"characters", "locations", "props"}
+DIRECTOR_PROMPT_PATH = OUTPUT_DIR / "director_prompt.txt"
 
 
 def scan_assets() -> dict:
@@ -34,19 +39,13 @@ def clean_json_text(text: str) -> str:
     return m.group(1).strip() if m else text
 
 
-def analyze_script(script_text: str, existing_assets: dict) -> dict:
-    if not LLM_API_KEY:
-        raise ValueError(
-            "GEMINI_API_KEY nahi mili! Colab Secrets (key icon) ya .env file mein add karo."
-        )
-
-    client = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
+def build_prompts(script_text: str, existing_assets: dict) -> tuple[str, str]:
     mood_keys = list(MOOD_PALETTE.keys())
 
     if ACTIVE_STYLE_MODE == "auto":
         style_instruction = (
             "Detect ALL genres present in the script (horror, mystery, fiction, "
-            "mythology, sci-fi, drama, etc.) and blend them seamlessly. "
+            "mythology, sci-fi, drama, kids, etc.) and blend them seamlessly. "
             "Assign the BEST mood per scene — scenes in the same video can have different moods!"
         )
     else:
@@ -62,7 +61,7 @@ Analyze the script and compare it against EXISTING_ASSETS.
 Reuse existing asset IDs wherever possible (exact snake_case match).
 Only add an asset to "missing_assets" if NO suitable ID exists in EXISTING_ASSETS.
 
-Return STRICT JSON only matching this schema:
+Return STRICT JSON only (no extra text, no explanation) matching this schema:
 {{
   "title": "short video title",
   "detected_genres": ["e.g. mystery", "horror", "fiction"],
@@ -107,7 +106,37 @@ Rules:
         f"EXISTING_ASSETS:\n{json.dumps(existing_assets, indent=2)}\n\n"
         f"VIDEO_SCRIPT:\n{script_text}"
     )
+    return system_prompt, user_content
 
+
+def export_prompt(script_path: Path, existing_assets: dict):
+    if not script_path.exists():
+        raise FileNotFoundError(f"Script file nahi mili: {script_path}")
+
+    script_text = script_path.read_text(encoding="utf-8")
+    system_prompt, user_content = build_prompts(script_text, existing_assets)
+    full_prompt = f"{system_prompt.strip()}\n\n{user_content.strip()}\n"
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    DIRECTOR_PROMPT_PATH.write_text(full_prompt, encoding="utf-8")
+
+    print(f"\nManual prompt exported: {DIRECTOR_PROMPT_PATH}")
+    print("\nNext steps (Zero API Key):")
+    print("  1. output/director_prompt.txt ka poora text ChatGPT/Gemini/Claude mein paste karo.")
+    print("  2. Mila hua JSON output/storyboard.json mein save karo.")
+    print("  3. Run karo: python step1_analyze.py --sync")
+
+
+def analyze_script_api(script_path: Path, existing_assets: dict) -> dict:
+    from openai import OpenAI
+
+    if not script_path.exists():
+        raise FileNotFoundError(f"Script file nahi mili: {script_path}")
+
+    script_text = script_path.read_text(encoding="utf-8")
+    system_prompt, user_content = build_prompts(script_text, existing_assets)
+
+    client = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
     resp = client.chat.completions.create(
         model=LLM_MODEL,
         temperature=0.2,
@@ -120,25 +149,30 @@ Rules:
     return json.loads(clean_json_text(resp.choices[0].message.content))
 
 
-def main():
+def validate_and_save(result: dict, existing_assets: dict):
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    if not SCRIPT_PATH.exists():
-        raise FileNotFoundError(f"Script file nahi mili: {SCRIPT_PATH}")
+    all_existing_ids = {item for items in existing_assets.values() for item in items}
 
-    existing = scan_assets()
-    script_text = SCRIPT_PATH.read_text(encoding="utf-8")
-
-    print("Script analyze ho rahi hai...")
-    result = analyze_script(script_text, existing)
+    # Check scene fields for friendly warnings
+    for sc in result.get("scenes", []):
+        sid = sc.get("scene_id", "?")
+        if sc.get("shot_type") not in VALID_SHOT_TYPES:
+            print(f"  [WARN] Scene {sid}: unknown shot_type='{sc.get('shot_type')}'")
+        if sc.get("mood") not in MOOD_PALETTE:
+            print(f"  [WARN] Scene {sid}: unknown mood='{sc.get('mood')}' (fallback neutral use hoga)")
+        if sc.get("camera_move") not in VALID_CAMERA_MOVES:
+            print(f"  [WARN] Scene {sid}: unknown camera_move='{sc.get('camera_move')}' (static use hoga)")
 
     # Filter out already existing IDs and deduplicate missing_assets
-    all_existing_ids = {item for items in existing.values() for item in items}
     seen = set()
     missing = []
-    for asset in result.get("missing_assets", []):
-        aid = asset.get("id", "").strip()
+    for asset in result.get("missing_assets") or []:
+        aid = str(asset.get("id", "")).strip()
+        cat = str(asset.get("category", "")).strip()
         if not aid or aid in all_existing_ids or aid in seen:
             continue
+        if cat not in VALID_MISSING_CATS:
+            print(f"  [WARN] Missing asset '{aid}': unknown category='{cat}'")
         seen.add(aid)
         missing.append(asset)
     result["missing_assets"] = missing
@@ -163,9 +197,61 @@ def main():
     print(f"\nExisting Assets Found: {len(all_existing_ids)}")
     print(f"Missing Assets to Generate: {len(missing)}")
     for m in missing:
-        print(f"  - [{m['category']}] {m['id']} ({m.get('mood', 'neutral')}): {m['description']}")
+        print(f"  - [{m.get('category')}] {m.get('id')} ({m.get('mood', 'neutral')}): {m.get('description', '')}")
 
     print(f"\nSaved:\n  {STORYBOARD_PATH}\n  {MISSING_PATH}")
+
+
+def sync_from_storyboard(existing_assets: dict):
+    if not STORYBOARD_PATH.exists():
+        raise FileNotFoundError(
+            f"{STORYBOARD_PATH} nahi mili!\n"
+            "Pehle LLM ka JSON output/storyboard.json mein paste/save karo."
+        )
+    raw = STORYBOARD_PATH.read_text(encoding="utf-8")
+    result = json.loads(clean_json_text(raw))
+    print("Syncing manual storyboard.json with assets/ ...")
+    validate_and_save(result, existing_assets)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Script Director & Asset Checker (API optional)")
+    parser.add_argument(
+        "--export-prompt",
+        action="store_true",
+        help="API call skip karke output/director_prompt.txt generate karo",
+    )
+    parser.add_argument(
+        "--sync",
+        action="store_true",
+        help="Manual output/storyboard.json ko clean/filter karke missing_assets.json banao",
+    )
+    parser.add_argument(
+        "--script",
+        type=Path,
+        default=SCRIPT_PATH,
+        help="Optional custom script path (default: scripts/sample_script.txt)",
+    )
+    args = parser.parse_args()
+
+    existing = scan_assets()
+
+    if args.sync:
+        sync_from_storyboard(existing)
+        return
+
+    if args.export_prompt:
+        export_prompt(args.script, existing)
+        return
+
+    if not LLM_API_KEY:
+        print("GEMINI_API_KEY set nahi hai -> Manual (Zero API Key) mode par switch kar raha hoon.")
+        export_prompt(args.script, existing)
+        return
+
+    print("Script analyze ho rahi hai (LLM API)...")
+    result = analyze_script_api(args.script, existing)
+    validate_and_save(result, existing)
 
 
 if __name__ == "__main__":
